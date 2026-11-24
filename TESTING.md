@@ -2,6 +2,8 @@
 
 - [Спринт 3 — CSPRNG](#спринт-3--csprng)
 - [Спринт 4 — хеш-функции](#спринт-4--хеш-функции)
+- [Спринт 5 — HMAC и AES-CMAC](#спринт-5--hmac-и-aes-cmac)
+- [Спринт 6 — AEAD: GCM и Encrypt-then-MAC](#спринт-6--aead-gcm-и-encrypt-then-mac)
 
 # Спринт 3 — CSPRNG
 
@@ -149,3 +151,66 @@ python3 -m tests.bench_hash 1048576         # свои размеры в бай�
 - Системные утилиты быстрее в 300–700 раз: их ядро написано на C (`shasum` — Perl-обёртка над C-модулем Digest::SHA, OpenSSL — оптимизированный C/ассемблер под ARMv8), а наша реализация выполняет каждую 32/64-битную операцию как операцию над объектами Python `int` с маскированием.
 - BLAKE3 быстрее остальных в 1,6–1,8 раза: 7 раундов вместо 64 (SHA-256) и 24 (Keccak), только сложения, XOR и циклические сдвиги 32-битных слов.
 - Для учебной реализации скорость приемлема: она нужна для понимания алгоритмов, а не для промышленного применения. Ускорить можно переносом функции сжатия в C-расширение.
+
+# Спринт 5 — HMAC и AES-CMAC
+
+## 1. Автоматические тесты
+
+```bash
+python3 -m unittest -v tests.test_mac
+```
+
+| Требование | Тест | Что проверяется |
+| --- | --- | --- |
+| TEST-1 | `test_mac.py::TestHMACVectors::test_rfc_4231_cases_1_4` | HMAC-SHA256 на векторах RFC 4231, случаи 1–4 |
+| TEST-2 | `test_mac.py::TestMACCLI::test_verify_success` | `--verify` принимает MAC, сгенерированный самим инструментом |
+| TEST-3 | `test_mac.py::TestMACCLI::test_verify_detects_file_tamper` | изменение одного байта файла → код 1, `[ERROR] HMAC verification failed` |
+| TEST-4 | `test_mac.py::TestMACCLI::test_verify_detects_wrong_key` | проверка с другим ключом → отказ |
+| TEST-5 | `test_mac.py::TestHMACVectors::test_key_sizes` | ключи 1, 16, 63, 64, 65 и 100 байт; сверка со стандартным `hmac` |
+| TEST-6 | `test_mac.py::TestHMACVectors::test_empty_message`, `TestMACCLI::test_empty_file` | HMAC пустого сообщения и пустого файла |
+| TEST-7 | `test_mac.py::TestHMACVectors::test_constant_memory` | 1 МБ подаётся кусками по 4 КБ; пиковая память < 2 МБ, результат совпадает с `hmac` |
+| TEST-8 (бонус) | `test_mac.py::TestCMACVectors::test_nist_vectors` | AES-CMAC на векторах NIST SP 800-38B, примеры 1–4 |
+| MAC-2, MAC-4 | `test_key_sizes` | ключи короче, равные и длиннее блока 64 байта |
+| MAC-5, IO-1 | `test_streaming_equals_one_shot`, `test_constant_memory` | потоковый `update()` даёт тот же MAC; память не растёт |
+| CLI-3, CLI-4, IO-2 | `TestMACCLI` | формат `MAC  FILE`, `--verify` с «голым» значением и лишними пробелами |
+| CLI-5 | `TestMACCLI::test_cmac_cli` | флаг `--cmac` и 128-битный результат |
+
+## 2. Результаты
+
+- Все 15 тестов `tests/test_mac.py` проходят.
+- HMAC реализован по RFC 2104 поверх собственного SHA-256; AES-CMAC — по NIST SP 800-38B поверх AES-128 из `src/modes/common.py`.
+- При проверке MAC используется сравнение за постоянное время (`constant_time_equal`), без раннего выхода на первом несовпавшем байте.
+
+# Спринт 6 — AEAD: GCM и Encrypt-then-MAC
+
+## 1. Автоматические тесты
+
+```bash
+python3 -m unittest -v tests.test_gcm tests.test_aead
+```
+
+| Требование | Тест | Что проверяется |
+| --- | --- | --- |
+| TEST-1 | `test_gcm.py::TestGCMNIST::test_nist_vectors` | векторы NIST SP 800-38D, случаи 1–4: пустое сообщение, один блок, 64 байта, AAD 20 байт, неполный последний блок |
+| TEST-2 | `TestGCMSecurity::test_round_trip`, `TestGCMCLI::test_round_trip_with_aad`, `test_round_trip_empty_aad` | AES-GCM шифрование → расшифрование с тем же AAD |
+| TEST-3 | `TestGCMSecurity::test_wrong_aad`, `TestGCMCLI::test_wrong_aad_no_output` | неверный AAD → `AuthenticationError`, код 1, выходной файл не создан |
+| TEST-4 | `TestGCMSecurity::test_ciphertext_tamper`, `test_tag_tamper`, `TestGCMCLI::test_ciphertext_tamper_no_output`, `test_tag_tamper_no_output` | изменение бита в шифртексте или теге → отказ без открытого текста |
+| TEST-5 | `TestGCMSecurity::test_nonce_unique`, `TestGCMCLI::test_nonce_is_random` | 1000 шифрований → 1000 уникальных 12-байтных nonce |
+| TEST-6 | `TestGCMSecurity::test_round_trip` (AAD = 0 байт), `TestGCMCLI::test_round_trip_empty_aad` | пустой AAD |
+| TEST-7 | `TestGCMSecurity::test_large_aad_in_chunks` | 1 МБ AAD подаётся генератором кусков по 8 КБ; пиковая память < 2 МБ |
+| TEST-8 | `TestGCMNIST::test_reference_compatibility` | совпадение с AES-GCM из `pycryptodome`; `openssl enc` не поддерживает AEAD |
+| TEST-9 | `test_aead.py::TestEncryptThenMAC` | Encrypt-then-MAC: полный цикл, подмена AAD/шифртекста/тега, неверный master key, проверка тега до расшифрования |
+| AEAD-1 | `test_aead.py::test_keys_are_separate` | `K_e` и `K_m` выводятся из master key разными метками HMAC и различаются |
+| AEAD-3 | `test_nist_vectors` | GHASH и умножение в GF(2¹²⁸) по SP 800-38D |
+| AEAD-4 | `test_non_96_bit_nonce` | nonce длиной 8, 16 и 32 байта через GHASH; сверка с `pycryptodome` |
+| AEAD-5, IO-1 | `TestGCMCLI::test_round_trip_with_aad` | длина файла `12 + len(P) + 16`; формат `nonce ∥ C ∥ tag` |
+| AEAD-6, IO-3 | `test_wrong_aad_no_output`, `test_ciphertext_tamper_no_output` | тег проверяется до расшифрования; при отказе выходной файл не появляется |
+| CLI-2 | `TestGCMCLI::test_aad_rejected_for_other_modes`, `test_invalid_aad_hex` | `--aad` только для GCM, hex-формат проверяется |
+| CLI-3, CLI-4 | `test_iv_rejected_on_gcm_encrypt`, `test_explicit_nonce`, `test_wrong_nonce_length` | nonce генерируется при шифровании; при расшифровании читается из файла или `--iv` (12 байт) |
+
+## 2. Результаты
+
+- Все 24 теста `tests/test_gcm.py` и 10 тестов `tests/test_aead.py` проходят.
+- GCM совпадает с векторами NIST SP 800-38D (теги `58e2fcce…`, `ab6e47d4…`, `4d5c2af3…`, `5bc94fbc…`) и с эталонной реализацией `pycryptodome`.
+- При неверном AAD, изменённом шифртексте или теге CLI завершается с кодом 1, печатает `[ERROR] Аутентификация не пройдена: …` и не создаёт выходной файл.
+- `openssl enc` не поддерживает AEAD-шифры, поэтому TEST-8 проверяется через `pycryptodome`, а не через OpenSSL CLI.
