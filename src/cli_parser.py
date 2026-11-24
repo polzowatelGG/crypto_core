@@ -2,6 +2,7 @@ import argparse
 import os
 import sys
 from typing import Iterator, Optional
+from .aead.errors import AuthenticationError
 from .csprng import CSPRNGError, generate_random_bytes
 from .file_io import is_same_file, iter_input_chunks, read_input_file, write_output_file, write_stdout
 from .hash import ALGORITHMS
@@ -12,6 +13,7 @@ from .modes.cbc import encrypt_cbc, decrypt_cbc
 from .modes.cfb import encrypt_cfb, decrypt_cfb
 from .modes.ofb import encrypt_ofb, decrypt_ofb
 from .modes.ctr import encrypt_ctr, decrypt_ctr
+from .modes.gcm import GCM_NONCE_SIZE, GCM_TAG_SIZE, decrypt_gcm, encrypt_gcm
 
 # режимы, которым нужен IV: (функция шифрования, функция расшифрования)
 IV_MODES = {
@@ -23,7 +25,7 @@ IV_MODES = {
 
 # аргументы, которые есть только у шифрования (CLI-3 спринта 4: dgst их не принимает);
 # --key с dgst допустим только вместе с --hmac/--cmac
-ENC_ONLY_OPTIONS = ("--mode", "--encrypt", "--decrypt", "--iv")
+ENC_ONLY_OPTIONS = ("--mode", "--encrypt", "--decrypt", "--iv", "--aad")
 
 def nonempty_path(value: str) -> str:
     # пустой путь иначе молча считался бы «аргумент не указан»
@@ -48,8 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--mode", #выбор режима работы блочного шифра
         required=True,
-        choices=["ecb", *IV_MODES],
-        help="Режим работы блочного шифра.",
+        choices=["ecb", "gcm", *IV_MODES],
+        help="Режим работы блочного шифра (ecb, cbc, cfb, ofb, ctr, gcm).",
     )
 
     operation_group = parser.add_mutually_exclusive_group(required=True)
@@ -69,8 +71,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--iv",
         required=False,
-        help="IV в виде hex-строки (32 hex-символа). Только для --decrypt; "
-             "если не указан, IV читается из первых 16 байт входного файла.",
+        help="IV/nonce в виде hex-строки: 32 hex-символа для CBC/CFB/OFB/CTR, "
+             "24 hex-символа (12 байт) для GCM. Только для --decrypt; если не указан, "
+             "IV читается из начала входного файла.",
+    )
+    parser.add_argument(
+        "--aad",
+        required=False,
+        help="Associated data в виде hex-строки. Только для режима gcm; по умолчанию пусто.",
     )
     parser.add_argument(
         "--input", required=True, dest="input_path", type=nonempty_path, help="Путь к входному файлу." #уточнение формата входного файла
@@ -192,6 +200,24 @@ def validate_iv(iv: str) -> bytes:
         raise ValueError(f"IV должен быть длиной {BLOCK_SIZE} байт, получено {len(iv_bytes)}.")
     return iv_bytes
 
+def validate_nonce(nonce: str) -> bytes:
+    # CLI-3/CLI-4 спринта 6: у GCM nonce 12 байт, а не 16-байтный IV
+    try:
+        nonce_bytes = bytes.fromhex(nonce)
+    except ValueError:
+        raise ValueError("Nonce должен быть в формате hex-строки.")
+    if len(nonce_bytes) != GCM_NONCE_SIZE:
+        raise ValueError(f"Nonce для GCM должен быть длиной {GCM_NONCE_SIZE} байт, "
+                         f"получено {len(nonce_bytes)}.")
+    return nonce_bytes
+
+def parse_aad(aad: str) -> bytes:
+    # CLI-2 спринта 6: AAD — hex-строка, пустая допустима
+    try:
+        return bytes.fromhex(aad)
+    except ValueError:
+        raise ValueError("AAD должен быть в формате hex-строки (чётное число символов 0-9, a-f).")
+
 def run_dgst(argv: list[str]) -> None:
     parser = build_dgst_parser()
     reject_duplicate_options(parser, argv)
@@ -252,11 +278,14 @@ def run_enc(argv: list[str]) -> None:
     reject_duplicate_options(parser, argv)
     args = parser.parse_args(argv)
 
-    # CLI-3: при шифровании IV генерируется, передавать его нельзя
+    # CLI-3: при шифровании IV/nonce генерируется, передавать его нельзя
     if args.encrypt and args.iv is not None:
-        parser.error("--iv допускается только при --decrypt (при шифровании IV генерируется автоматически).")
+        parser.error("--iv допускается только при --decrypt (при шифровании IV/nonce генерируется автоматически).")
     if args.mode == "ecb" and args.iv is not None:
         parser.error("режим ECB не использует IV, --iv с ним недопустим.")
+    # CLI-2 спринта 6: AAD имеет смысл только в аутентифицированном режиме
+    if args.aad is not None and args.mode != "gcm":
+        parser.error("--aad применим только к режиму gcm.")
 
     # CLI-4: без ключа расшифровать нельзя
     if args.decrypt and args.key is None:
@@ -264,7 +293,13 @@ def run_enc(argv: list[str]) -> None:
 
     try:
         key_bytes = validate_key(args.key) if args.key is not None else None
-        iv_bytes = validate_iv(args.iv) if args.iv is not None else None
+        if args.iv is None:
+            iv_bytes = None
+        elif args.mode == "gcm":
+            iv_bytes = validate_nonce(args.iv)
+        else:
+            iv_bytes = validate_iv(args.iv)
+        aad_bytes = parse_aad(args.aad) if args.aad is not None else b""
     except ValueError as e:
         print(f"Ошибка: {e}", file=sys.stderr)
         sys.exit(1)
@@ -290,7 +325,21 @@ def run_enc(argv: list[str]) -> None:
             key_bytes = generate_random_bytes(16)                    # KEY-1: 16 байт для AES-128
             print(f"[INFO] Generated random key: {key_bytes.hex()}", flush=True)  # KEY-2: один раз, в stdout
 
-        if args.mode == "ecb":
+        if args.mode == "gcm":
+            if args.encrypt:
+                iv_bytes = generate_random_bytes(GCM_NONCE_SIZE)     # CLI-3: случайный nonce 12 байт
+                # AEAD-5 / IO-1: <nonce><ciphertext><tag>
+                result = encrypt_gcm(data, key_bytes, aad_bytes, iv_bytes)
+            else:
+                if iv_bytes is None:                                 # CLI-4: nonce из начала файла
+                    if len(data) < GCM_NONCE_SIZE + GCM_TAG_SIZE:
+                        raise ValueError(
+                            f"входной файл слишком короткий ({len(data)} байт): "
+                            f"нужны минимум {GCM_NONCE_SIZE} байт nonce и {GCM_TAG_SIZE} байт тега."
+                        )
+                    iv_bytes, data = data[:GCM_NONCE_SIZE], data[GCM_NONCE_SIZE:]
+                result = decrypt_gcm(data, key_bytes, aad_bytes, iv_bytes)
+        elif args.mode == "ecb":
             result = encrypt_ecb(data, key_bytes) if args.encrypt else decrypt_ecb(data, key_bytes)
         elif args.encrypt:
             encrypt_fn, _ = IV_MODES[args.mode]
@@ -306,6 +355,10 @@ def run_enc(argv: list[str]) -> None:
                     )
                 iv_bytes, data = data[:BLOCK_SIZE], data[BLOCK_SIZE:]
             result = decrypt_fn(data, key_bytes, iv_bytes)
+    except AuthenticationError as e:
+        # CLI-5 / IO-3: при провале аутентификации выходной файл не создаётся и не пишется
+        print(f"[ERROR] Аутентификация не пройдена: {e}", file=sys.stderr)
+        sys.exit(1)
     except ValueError as e:
         print(f"Ошибка при обработке данных: {e}", file=sys.stderr)
         sys.exit(1)
@@ -317,7 +370,9 @@ def run_enc(argv: list[str]) -> None:
 
     if args.encrypt:
         print(f"Шифрование файла '{args.input_path}' в '{output_path}' с использованием алгоритма {args.algorithm} в режиме {args.mode}.")
-        if args.mode != "ecb":
+        if args.mode == "gcm":
+            print(f"Nonce (записан в начало выходного файла): {iv_bytes.hex()}")
+        elif args.mode != "ecb":
             print(f"IV (записан в начало выходного файла): {iv_bytes.hex()}")
     else:
         print(f"Расшифрование файла '{args.input_path}' в '{output_path}' с использованием алгоритма {args.algorithm} в режиме {args.mode}.")
