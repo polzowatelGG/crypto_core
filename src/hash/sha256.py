@@ -20,26 +20,30 @@ K = [
 # первые 32 бита дробных частей квадратных корней первых 8 простых чисел (FIPS 180-4, 5.3.3)
 H0 = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
 
-MAX_MESSAGE_LEN = (1 << 61) - 1  # FIPS 180-4: длина сообщения < 2^64 бит
+MAX_MESSAGE_LEN = (1 << 61) - 1  # fips 180-4: длина сообщения < 2^64 бит
 
 
 class SHA256(HashFunction):
+    # sha-256 по FIPS 180-4 с потоковым update()/digest().
     name = "sha256"
     digest_size = 32
     block_size = BLOCK_SIZE
 
     def __init__(self):
+        # инициализирует состояние SHA-256.
         self.h = list(H0)
         self.k = K
         self._buffer = b""   # хвост, не набравший целого блока
         self._length = 0     # длина всего сообщения в байтах
 
     def padding(self, message_len: int) -> bytes:
+        # формирует SHA-256 padding: 0x80, нули и 64-битную длину.
         # бит 1, затем нули до 448 mod 512, затем 64-битная длина сообщения в битах (big-endian)
         zeros = (55 - message_len) % BLOCK_SIZE
         return b"\x80" + b"\x00" * zeros + (message_len * 8).to_bytes(8, "big")
 
     def process_block(self, block: bytes) -> None:
+        # обрабатывает один 512-битный блок функцией сжатия SHA-256.
         # ротации ROTR^n(x) = (x >> n) | (x << (32 - n)) раскрыты вручную ради скорости;
         # лишние старшие биты отсекаются маской суммы — младшие 32 бита сложения от них не зависят
         w = list(struct.unpack(">16I", block))
@@ -58,10 +62,21 @@ class SHA256(HashFunction):
             maj = (a & b) ^ (a & c) ^ (b & c)
             h, g, f, e, d, c, b, a = g, f, e, (d + t1) & MASK, c, b, a, (t1 + big_s0 + maj) & MASK
 
-        # Merkle-Damgard: новое состояние = старое + результат сжатия
+        # merkle-Damgard: новое состояние = старое + результат сжатия
         self.h = [(x + y) & MASK for x, y in zip(self.h, (a, b, c, d, e, f, g, h))]
 
+    def copy(self) -> "SHA256":
+        # возвращает независимую копию состояния SHA-256.
+        # копия состояния нужна PBKDF2: префикс ipad/opad хешируется один раз,
+        # а затем копируется для каждой итерации
+        clone = SHA256()
+        clone.h = list(self.h)
+        clone._buffer = self._buffer
+        clone._length = self._length
+        return clone
+
     def update(self, message: bytes) -> "SHA256":
+        # добавляет данные и обрабатывает все полные 512-битные блоки.
         if self._length + len(message) > MAX_MESSAGE_LEN:
             raise ValueError("SHA-256 допускает сообщения короче 2^64 бит.")
         self._length += len(message)
@@ -73,6 +88,7 @@ class SHA256(HashFunction):
         return self
 
     def digest(self) -> bytes:
+        # возвращает 32-байтный SHA-256 и восстанавливает состояние.
         saved = self.h  # process_block заменяет список, поэтому состояние можно вернуть
         tail = self._buffer + self.padding(self._length)
         for i in range(0, len(tail), BLOCK_SIZE):
