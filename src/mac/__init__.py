@@ -3,6 +3,7 @@ from .hmac import HMAC
 
 
 def constant_time_equal(a: bytes, b: bytes) -> bool:
+    # сравнивает две строки байтов за постоянное время.
     # сравнение без раннего выхода: время не выдаёт, сколько первых байт MAC совпало
     if len(a) != len(b):
         return False

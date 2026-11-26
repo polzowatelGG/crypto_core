@@ -4,21 +4,21 @@ from ..modes.common import BLOCK_SIZE
 from ..modes.ctr import decrypt_ctr, encrypt_ctr
 from .errors import AuthenticationError
 
-# Encrypt-then-MAC: C = CTR(K_e, P), T = HMAC(K_m, nonce || C || AAD).
-# Nonce входит в аутентифицируемые данные, иначе его подмена не была бы замечена.
+# encrypt-then-MAC: C = CTR(K_e, P), T = HMAC(K_m, nonce || C || AAD).
+# nonce входит в аутентифицируемые данные, иначе его подмена не была бы замечена.
 NONCE_SIZE = BLOCK_SIZE          # 16 байт, как IV у CTR
-TAG_SIZE = 32                    # HMAC-SHA256
+TAG_SIZE = 32                    # hmac-sha256
 _ENC_LABEL = b"CryptoCore Encrypt-then-MAC: encryption key"
 _MAC_LABEL = b"CryptoCore Encrypt-then-MAC: MAC key"
 
 
 def _derive(master_key: bytes, label: bytes, length: int) -> bytes:
-    # KDF на HMAC-SHA256: разные метки дают независимые ключи шифрования и MAC
+    # kdf на HMAC-SHA256: разные метки дают независимые ключи шифрования и MAC
     return HMAC(master_key).update(label).digest()[:length]
 
 
 def derive_keys(master_key: bytes) -> tuple[bytes, bytes]:
-    """Возвращает пару (K_e, K_m), выведенных из master key через HMAC-SHA256."""
+    # возвращает пару (K_e, K_m), выведенных из master key через HMAC-SHA256.
     if not isinstance(master_key, (bytes, bytearray)):
         raise TypeError(f"master key должен быть bytes, получено {type(master_key).__name__}.")
     if not master_key:
@@ -36,7 +36,7 @@ def _check_aad(aad) -> bytes:
 
 
 def encrypt_then_mac(plaintext: bytes, master_key: bytes, aad: bytes = b"") -> bytes:
-    """Шифрует и аутентифицирует данные. Формат: nonce || ciphertext || tag."""
+    # шифрует и аутентифицирует данные. Формат: nonce || ciphertext || tag.
     aad = _check_aad(aad)
     key_enc, key_mac = derive_keys(master_key)
     nonce = generate_random_bytes(NONCE_SIZE)
@@ -46,7 +46,7 @@ def encrypt_then_mac(plaintext: bytes, master_key: bytes, aad: bytes = b"") -> b
 
 
 def decrypt_then_mac(data: bytes, master_key: bytes, aad: bytes = b"") -> bytes:
-    """Проверяет тег до расшифрования; при несовпадении бросает AuthenticationError."""
+    # проверяет тег до расшифрования; при несовпадении бросает AuthenticationError.
     aad = _check_aad(aad)
     if len(data) < NONCE_SIZE + TAG_SIZE:
         raise ValueError(

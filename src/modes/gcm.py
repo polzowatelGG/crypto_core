@@ -3,17 +3,17 @@ from ..csprng import generate_random_bytes
 from ..mac import constant_time_equal
 from .common import BLOCK_SIZE, get_block_cipher
 
-# GCM по NIST SP 800-38D. Nonce 12 байт (рекомендованный размер), тег 16 байт.
+# gcm по NIST SP 800-38D. Nonce 12 байт (рекомендованный размер), тег 16 байт.
 GCM_NONCE_SIZE = 12
 GCM_TAG_SIZE = 16
 
-# R = 0xE1 || 0^120 — младшие биты полинома x^128 + x^7 + x^2 + x + 1
+# r = 0xE1 || 0^120 — младшие биты полинома x^128 + x^7 + x^2 + x + 1
 # в бит-реверсивном представлении, которое использует GCM.
 R = 0xE1 << 120
 
 
 def gf_mult(x: int, y: int) -> int:
-    """Умножение двух элементов GF(2^128) по SP 800-38D, алгоритм 1."""
+    # умножение двух элементов GF(2^128) по SP 800-38D, алгоритм 1.
     z = 0
     v = y
     for i in range(127, -1, -1):
@@ -27,15 +27,17 @@ def gf_mult(x: int, y: int) -> int:
 
 
 class GHASH:
-    """GHASH_H: умножение на H в GF(2^128) с буферизацией неполного блока."""
+    # ghash_h: умножение на H в GF(2^128) с буферизацией неполного блока.
 
     def __init__(self, h: int):
+        # инициализирует GHASH с ключевым параметром H.
         self._h = h
         self._x = 0
         self._buffer = b""
 
     def update(self, data) -> "GHASH":
-        # AAD и шифртекст можно подавать кусками: в памяти держится максимум один блок
+        # добавляет данные в GHASH; неполный блок сохраняется в буфере.
+        # aad и шифртекст можно подавать кусками: в памяти держится максимум один блок
         data = self._buffer + bytes(data)
         full = len(data) - len(data) % BLOCK_SIZE
         for i in range(0, full, BLOCK_SIZE):
@@ -45,6 +47,7 @@ class GHASH:
         return self
 
     def pad(self) -> "GHASH":
+        # дополняет неполный блок нулями и учитывает его в GHASH.
         # дополнение нулями до 16 байт; вызывается между AAD и шифртекстом
         if self._buffer:
             block = int.from_bytes(self._buffer.ljust(BLOCK_SIZE, b"\x00"), "big")
@@ -53,11 +56,12 @@ class GHASH:
         return self
 
     def digest(self) -> bytes:
+        # возвращает текущее 16-байтное значение GHASH.
         return self._x.to_bytes(BLOCK_SIZE, "big")
 
 
 def _aad_chunks(aad):
-    """bytes или итерируемое из кусков — так большое AAD не обязано лежать в памяти целиком."""
+    # bytes или итерируемое из кусков — так большое AAD не обязано лежать в памяти целиком.
     if isinstance(aad, str):
         raise TypeError("AAD должен быть bytes, а не str.")
     if isinstance(aad, (bytes, bytearray, memoryview)):
@@ -74,9 +78,10 @@ def _aad_chunks(aad):
 
 
 class GCM:
-    """AES-128-GCM: шифрование/расшифрование и аутентификация в одной операции."""
+    # aes-128-gcm: шифрование/расшифрование и аутентификация в одной операции.
 
     def __init__(self, key: bytes, nonce: bytes = None):
+        # инициализирует AES-128-GCM с ключом и, возможно, nonce.
         if not isinstance(key, (bytes, bytearray)) or len(key) != BLOCK_SIZE:
             raise ValueError(f"для AES-128-GCM нужен ключ {BLOCK_SIZE} байт.")
         if nonce is not None:
@@ -90,7 +95,7 @@ class GCM:
         self._h = int.from_bytes(self._cipher.encrypt(b"\x00" * BLOCK_SIZE), "big")
 
     def _j0(self) -> int:
-        # SP 800-38D, 6.1: для 96-битного nonce J0 = nonce || 0^31 || 1,
+        # sp 800-38D, 6.1: для 96-битного nonce J0 = nonce || 0^31 || 1,
         # для остальных длин J0 = GHASH_H(nonce || 0^s || [len(nonce)]_64)
         if len(self.nonce) == GCM_NONCE_SIZE:
             return int.from_bytes(self.nonce + b"\x00\x00\x00\x01", "big")
@@ -124,7 +129,7 @@ class GCM:
         return (mask ^ int.from_bytes(ghash.digest(), "big")).to_bytes(BLOCK_SIZE, "big")
 
     def encrypt(self, plaintext: bytes, aad=b"") -> bytes:
-        """Возвращает nonce || ciphertext || tag."""
+        # возвращает nonce || ciphertext || tag.
         # nonce для каждого шифрования генерируется заново, если он не задан явно
         if self.nonce is None or not self._explicit_nonce:
             self.nonce = generate_random_bytes(GCM_NONCE_SIZE)
@@ -134,10 +139,9 @@ class GCM:
         return self.nonce + ciphertext + tag
 
     def decrypt(self, data: bytes, aad=b"", nonce: bytes = None) -> bytes:
-        """Проверяет тег и только после этого расшифровывает.
-
-        data — nonce || ciphertext || tag; если nonce передан явно, data — ciphertext || tag.
-        """
+        # проверяет тег и только после этого расшифровывает.
+        #
+        # data — nonce || ciphertext || tag; если nonce передан явно, data — ciphertext || tag.
         if nonce is not None:
             if not isinstance(nonce, (bytes, bytearray)) or not nonce:
                 raise ValueError("nonce должен быть непустой строкой байтов.")
@@ -158,14 +162,16 @@ class GCM:
         j0 = self._j0()
         expected = self._tag(j0, aad, ciphertext)
         if not constant_time_equal(tag, expected):
-            # AEAD-6: открытый текст не вычисляется и не возвращается до проверки тега
+            # aead-6: открытый текст не вычисляется и не возвращается до проверки тега
             raise AuthenticationError("неверный AAD или изменённые шифртекст/тег.")
         return self._ctr_crypt(ciphertext, j0)
 
 
 def encrypt_gcm(plaintext: bytes, key: bytes, aad=b"", nonce: bytes = None) -> bytes:
+    # шифрует данные GCM и возвращает nonce || ciphertext || tag.
     return GCM(key, nonce).encrypt(plaintext, aad)
 
 
 def decrypt_gcm(data: bytes, key: bytes, aad=b"", nonce: bytes = None) -> bytes:
+    # проверяет GCM-тег и расшифровывает данные; при подмене возбуждает AuthenticationError.
     return GCM(key, nonce).decrypt(data, aad, nonce)

@@ -34,6 +34,7 @@ SCHEDULE = _schedule()
 
 
 def compress(cv: list[int], block_words: list[int], counter: int, block_len: int, flags: int) -> list[int]:
+    # функция сжатия BLAKE3 на основе ChaCha.
     s = [*cv, *IV[:4], counter & MASK, (counter >> 32) & MASK, block_len, flags]
     m = block_words
     for rnd in SCHEDULE:
@@ -63,16 +64,18 @@ def _words(block: bytes) -> list[int]:
 
 
 class _Output:
-    """Последний вызов compress узла дерева; ROOT-флаг добавляется только для корня."""
+    # последний вызов compress узла дерева; ROOT-флаг добавляется только для корня.
 
     def __init__(self, cv, block_words, counter, block_len, flags):
         self.cv, self.block_words, self.counter = cv, block_words, counter
         self.block_len, self.flags = block_len, flags
 
     def chaining_value(self) -> list[int]:
+        # возвращает значение цепочки узла BLAKE3.
         return compress(self.cv, self.block_words, self.counter, self.block_len, self.flags)[:8]
 
     def root_bytes(self, length: int) -> bytes:
+        # вычисляет выход корневого узла BLAKE3 заданной длины.
         out = b""
         counter = 0
         while len(out) < length:
@@ -96,6 +99,7 @@ class _ChunkState:
         return CHUNK_START if self.blocks_compressed == 0 else 0
 
     def update(self, data: bytes) -> None:
+        # добавляет данные в текущий чанк BLAKE3.
         while data:
             # полный блок сжимаем, только когда пришли ещё данные: последний блок чанка нужен с CHUNK_END
             if len(self.block) == BLOCK_LEN:
@@ -108,6 +112,7 @@ class _ChunkState:
             data = data[take:]
 
     def output(self) -> _Output:
+        # возвращает отложенный выход последнего блока чанка.
         return _Output(self.cv, _words(self.block), self.chunk_counter, len(self.block),
                        self._start_flag() | CHUNK_END)
 
@@ -117,14 +122,16 @@ def _parent_output(left: list[int], right: list[int], key_words: list[int]) -> _
 
 
 class BLAKE3(HashFunction):
+    # blake3 с чанками 1024 байта и деревом Меркла.
     name = "blake3"
     block_size = BLOCK_LEN
     digest_size = 32
 
     def __init__(self):
+        # инициализирует BLAKE3.
         self._key = IV
         self._chunk = _ChunkState(self._key, 0)
-        self._cv_stack: list[list[int]] = []  # CV готовых поддеревьев (дерево Меркла по чанкам)
+        self._cv_stack: list[list[int]] = []  # cv готовых поддеревьев (дерево Меркла по чанкам)
 
     def _add_chunk_cv(self, cv: list[int], total_chunks: int) -> None:
         # каждый нулевой младший бит total_chunks — завершённое поддерево, сливаем его с соседом
@@ -134,6 +141,7 @@ class BLAKE3(HashFunction):
         self._cv_stack.append(cv)
 
     def update(self, data: bytes) -> "BLAKE3":
+        # добавляет данные, закрывая полные чанки в дерево Меркла.
         data = memoryview(data)
         while data:
             # полный чанк закрываем, только когда есть продолжение: последний чанк может оказаться корнем
@@ -148,6 +156,7 @@ class BLAKE3(HashFunction):
         return self
 
     def digest(self) -> bytes:
+        # возвращает 32-байтный BLAKE3-хеш.
         output = self._chunk.output()
         for cv in reversed(self._cv_stack):
             output = _parent_output(cv, output.chaining_value(), self._key)

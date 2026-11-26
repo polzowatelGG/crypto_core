@@ -1,6 +1,6 @@
 from .common import BLOCK_SIZE, check_iv, get_block_cipher, split_into_blocks, xor_bytes
 
-# CTR: счётчик — 128-битное big-endian число, начальное значение = IV,
+# ctr: счётчик — 128-битное big-endian число, начальное значение = IV,
 # увеличивается на 1 для каждого блока (по модулю 2^128, как в OpenSSL). Без padding.
 
 def _ctr_process(data: bytes, key: bytes, iv: bytes) -> bytes:
@@ -16,9 +16,11 @@ def _ctr_process(data: bytes, key: bytes, iv: bytes) -> bytes:
 
 
 def encrypt_ctr(plaintext: bytes, key: bytes, iv: bytes) -> bytes:
+    # шифрует данные AES-128 в потоковом режиме CTR.
     return _ctr_process(plaintext, key, iv)
 
 
 def decrypt_ctr(ciphertext: bytes, key: bytes, iv: bytes) -> bytes:
+    # расшифровывает данные AES-128 в режиме CTR.
     # шифрование и расшифрование в CTR совпадают
     return _ctr_process(ciphertext, key, iv)

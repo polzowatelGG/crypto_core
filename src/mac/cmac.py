@@ -12,12 +12,13 @@ def _double(block: bytes) -> bytes:
 
 
 class CMAC:
-    """AES-CMAC по NIST SP 800-38B (OMAC1): CBC-MAC, последний блок XOR-ится с подключом K1 или K2."""
+    # aes-cmac по NIST SP 800-38B (OMAC1): CBC-MAC, последний блок XOR-ится с подключом K1 или K2.
 
     name = "cmac"
     digest_size = BLOCK_SIZE
 
     def __init__(self, key: bytes):
+        # инициализирует AES-128-CMAC и подключи K1/K2.
         if not isinstance(key, (bytes, bytearray)):
             raise TypeError(f"ключ CMAC должен быть bytes, получено {type(key).__name__}.")
         if len(key) != 16:
@@ -32,6 +33,7 @@ class CMAC:
         self._buffer = b""  # последний блок не шифруется, пока неизвестно, последний ли он
 
     def update(self, data: bytes) -> "CMAC":
+        # добавляет данные в CMAC, сохраняя последний блок.
         data = self._buffer + data
         # оставляем в буфере от 1 до 16 байт: полный блок в конце может оказаться последним
         keep = (len(data) % BLOCK_SIZE or BLOCK_SIZE) if data else 0
@@ -41,6 +43,7 @@ class CMAC:
         return self
 
     def digest(self) -> bytes:
+        # возвращает 16-байтный CMAC.
         if len(self._buffer) == BLOCK_SIZE:  # полный последний блок: M_n xor K1
             last = xor_bytes(self._buffer, self.k1)
         else:  # неполный (или пустое сообщение): padding 10*, затем xor K2
@@ -49,8 +52,10 @@ class CMAC:
         return self._cipher.encrypt(xor_bytes(self._state, last))
 
     def hexdigest(self) -> str:
+        # возвращает CMAC в hex-виде.
         return self.digest().hex()
 
     def compute(self, message: bytes) -> str:
-        # CMAC одного целого сообщения; потоковое состояние этого объекта не затрагивается
+        # вычисляет CMAC целого сообщения в hex.
+        # cmac одного целого сообщения; потоковое состояние этого объекта не затрагивается
         return CMAC(self._key).update(message).hexdigest()

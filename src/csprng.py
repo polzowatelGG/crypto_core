@@ -1,10 +1,12 @@
 import os
 
 class CSPRNGError(RuntimeError):
-    """Не удалось получить случайные байты от ОС."""
+    # не удалось получить случайные байты от ОС.
+    pass
 
 
 def generate_random_bytes(num_bytes: int) -> bytes:
+    # возвращает num_bytes криптографически стойких случайных байт из os.urandom().
     if not isinstance(num_bytes, int) or isinstance(num_bytes, bool):
         raise TypeError(f"num_bytes должен быть int, получено {type(num_bytes).__name__}.")
     if num_bytes < 0:
