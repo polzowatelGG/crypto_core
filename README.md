@@ -1,14 +1,24 @@
 # CryptoCore
 
-CLI-инструмент для шифрования и расшифрования файлов с помощью AES-128 в режимах ECB, CBC, CFB, OFB, CTR и [GCM](#аутентифицированное-шифрование-aead), вычисления хешей файлов (SHA-256, SHA3-256, BLAKE3) — команда [`dgst`](#хеширование-команда-dgst), а также кодов аутентификации сообщений [HMAC и AES-CMAC](#коды-аутентификации-hmac-и-aes-cmac) — `dgst --hmac` / `dgst --cmac`.
+CLI-инструмент для шифрования и расшифрования файлов с помощью AES-128 в режимах ECB, CBC, CFB, OFB, CTR и [GCM](#аутентифицированное-шифрование-aead), вычисления хешей файлов (SHA-256, SHA3-256, BLAKE3) — команда [`dgst`](#хеширование-команда-dgst), кодов аутентификации сообщений [HMAC и AES-CMAC](#коды-аутентификации-hmac-и-aes-cmac) — `dgst --hmac` / `dgst --cmac`, а также получения ключей из паролей и построения [иерархии ключей](#получение-ключей-команда-derive) — команда `derive`.
 
 ## Зависимости
 
 - Python 3.9+
-- [pycryptodome](https://pypi.org/project/pycryptodome/) — используется **только** как примитив AES (шифрование/расшифрование одного 16-байтного блока). Логика всех режимов (ECB, CBC, CFB, OFB, CTR), GCM (GHASH, умножение в GF(2¹²⁸)) и padding PKCS#7 реализована самостоятельно.
+- [`pycryptodome==3.23.0`](https://pypi.org/project/pycryptodome/) — используется **только** как примитив AES (шифрование/расшифрование одного 16-байтного блока). Логика всех режимов (ECB, CBC, CFB, OFB, CTR), GCM (GHASH, умножение в GF(2¹²⁸)) и padding PKCS#7 реализована самостоятельно.
 - OpenSSL CLI — только для тестов совместимости.
 - [blake3](https://pypi.org/project/blake3/) — необязательно, только как эталон в тестах BLAKE3 (`pip install blake3`). Все хеш-функции реализованы самостоятельно и внешних зависимостей не имеют.
 - `curl`, `unzip`, C-компилятор и `make` — только для статистических тестов NIST STS.
+
+## Документация
+
+- [`docs/USERGUIDE.md`](docs/USERGUIDE.md) — полное руководство пользователя CLI;
+- [`docs/API.md`](docs/API.md) — API библиотеки по модулям;
+- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — архитектура, тесты, разработка;
+- [`docs/examples/`](docs/examples/) — готовые примеры;
+- [`docs/DEMO.md`](docs/DEMO.md) — сценарий демонстрации;
+- [`TESTING.md`](docs/TESTING.md) — методика и результаты тестов;
+- [`CHANGELOG.md`](CHANGELOG.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md).
 
 ## Сборка / установка
 
@@ -152,7 +162,7 @@ except AuthenticationError:
     print("данные или AAD подменены")
 ```
 
-Схема не имеет отдельного флага CLI: режим `--mode gcm` — штатный AEAD-интерфейс утилиты, а Encrypt-then-MAC доступен как библиотечная функция и проверяется тестами `tests/test_aead.py`.
+Схема не имеет отдельного флага CLI: режим `--mode gcm` — штатный AEAD-интерфейс утилиты, а Encrypt-then-MAC доступен как библиотечная функция и проверяется тестами `tests/unit/test_aead.py`.
 
 ## Генерация ключа
 
@@ -266,7 +276,7 @@ file.bin: OK
 - Стойкость к коллизиям 256-битного хеша ограничена парадоксом дней рождения: ≈ 2^128 операций. Авторы BLAKE3 заявляют 128-битную стойкость для всех целей, включая прообраз: у алгоритма всего 7 раундов и меньший запас прочности, зато он заметно быстрее.
 - **SHA-256 уязвим к атаке удлинения сообщения**: по `H(m)` и длине `m` можно вычислить `H(m ‖ padding ‖ x)`, не зная `m`. Поэтому конструкция `H(key ‖ message)` как MAC с SHA-256 небезопасна — нужен HMAC. У SHA3-256 выход не раскрывает внутреннее состояние (capacity 512 бит не выдаётся наружу), у BLAKE3 корневой узел помечен флагом `ROOT`, поэтому оба к этой атаке стойки.
 - Хеш обеспечивает только **целостность**, но не подлинность: злоумышленник, подменивший файл, может пересчитать и хеш. Для подлинности нужен ключ — [HMAC](#коды-аутентификации-hmac-и-aes-cmac).
-- Реализации учебные и написаны на чистом Python: они медленные (≈ 0,4–0,7 МБ/с, см. [TESTING.md](TESTING.md#производительность-test-6)) и не защищены от атак по сторонним каналам. Для хеширования открытых данных это не важно.
+- Реализации учебные и написаны на чистом Python: они медленные (≈ 0,4–0,7 МБ/с, см. [TESTING.md](docs/TESTING.md#производительность-test-6)) и не защищены от атак по сторонним каналам. Для хеширования открытых данных это не важно.
 
 ## Коды аутентификации: HMAC и AES-CMAC
 
@@ -376,6 +386,76 @@ stream.hexdigest()
 
 Финальный XOR с подключом устраняет уязвимость обычного CBC-MAC к сообщениям переменной длины (по MAC двух сообщений нельзя собрать MAC их склейки), а разные `K1`/`K2` различают сообщения «с дополнением» и «без». Для AES-128 стойкость к подделке — до 2⁶⁴ сообщений на одном ключе (граница дней рождения для 128-битного блока).
 
+## Получение ключей: команда `derive`
+
+Подкоманда `derive` реализует PBKDF2-HMAC-SHA256 по RFC 2898 и детерминированную иерархию ключей.
+
+```bash
+cryptocore derive --password PASSWORD [--salt SALT_HEX] [--iterations COUNT] \
+    [--length LENGTH] [--algorithm pbkdf2] [--output FILE]
+```
+
+| Аргумент | Описание |
+| --- | --- |
+| `--password` | Пароль как строка. Специальные символы должен экранировать shell |
+| `--salt` | Salt в виде hex-строки. Если не указан — генерируется случайный 16-байтный salt |
+| `--iterations` | Число итераций PBKDF2, по умолчанию `100000` |
+| `--length` | Длина ключа в байтах, по умолчанию `32` |
+| `--algorithm` | Алгоритм KDF; сейчас только `pbkdf2` |
+| `--output` | Записать ключ в файл **сырыми байтами**; salt в файл не пишется |
+
+Вывод в `stdout`: `KEY_HEX  SALT_HEX`. Даже при `--output` строка печатается, чтобы пользователь знал сгенерированный salt.
+
+```bash
+# Явный salt; ключ 32 байта
+$ cryptocore derive --password "MySecurePassword123!" \
+    --salt a1b2c3d4e5f601234567890123456789 --iterations 100000 --length 32
+2f1d...  a1b2c3d4e5f601234567890123456789
+
+# Salt генерируется случайно; ключ 16 байт
+$ cryptocore derive --password "AnotherPassword" --iterations 500000 --length 16
+8d96...  e3b0c44298fc1c149afbf4c8996fb924
+
+# Сохранить сырой ключ в файл
+$ cryptocore derive --password "app_key" --salt 00112233445566778899aabbccddeeff \
+    --iterations 10000 --length 32 --output app.key
+```
+
+### Как это работает
+
+- **Растяжение ключа.** Пароль обычно имеет мало энтропии, поэтому PBKDF2 намеренно выполняет много итераций HMAC: перебор пароля становится дороже.
+- **Salt.** Уникальный случайный salt делает одинаковые пароли разными ключами и мешает заранее посчитать таблицы. Salt не секретен, его можно хранить рядом с ключом.
+- **Итерации.** Чем больше, тем медленнее подбор; по умолчанию 100000. При значении меньше 100000 инструмент печатает предупреждение.
+- **PBKDF2.** `DK = T1 ‖ T2 ‖ …`, `Ti = F(P, S, c, i)`, `F = U1 ⊕ … ⊕ Uc`, `U1 = HMAC-SHA256(P, S ‖ INT_32_BE(i))`, `Uj = HMAC-SHA256(P, Uj−1)`. Используется собственная реализация HMAC-SHA256 из спринта 5.
+- **Иерархия ключей.** `derive_key(master_key, context, length)` выводит ключ как `HMAC-SHA256(master_key, context ‖ INT_32_BE(counter))`. Разные `context` дают независимые ключи:
+
+```python
+from src.kdf import derive_key
+
+master = b"0" * 32
+enc_key = derive_key(master, "encryption", 32)
+mac_key = derive_key(master, "authentication", 32)
+assert enc_key != mac_key
+```
+
+### Безопасность
+
+- Для новых систем рекомендуется не менее 100000 итераций, лучше — больше; число итераций должно расти вместе с мощностью железа.
+- Salt должен быть случайным и уникальным для каждого пароля. 16 байт из CSPRNG — разумный минимум.
+- Пароль в `--password` виден в списке процессов и истории shell. В реальных системах пароль лучше читать из защищённого источника (файла с правами 0600, переменной окружения, менеджера секретов); в учебном CLI оставлен прямой аргумент, как требует ТЗ.
+- PBKDF2-HMAC-SHA256 стоек, но не является memory-hard KDF. Для новых систем также рассматривают Argon2id/scrypt.
+- `derive_key` — детерминированная функция, а не замена PBKDF2 для паролей: master key должен быть уже случайным ключом.
+
+**О векторах RFC 6070.** В RFC 6070 опубликованы векторы PBKDF2 с **HMAC-SHA1**; значения `0c60c80f…` из примера ТЗ относятся именно к SHA1. По требованию KDF-1 реализован **PBKDF2-HMAC-SHA256**, поэтому его результаты не совпадают с SHA1-векторами. Корректность проверяется по SHA256-векторам RFC 7914, `hashlib.pbkdf2_hmac("sha256", …)` и OpenSSL.
+
+Сверка с OpenSSL (важно указать `digest:SHA256` и `hexsalt`, иначе OpenSSL возьмёт SHA1 и ASCII-salt):
+
+```bash
+openssl kdf -keylen 32 \
+    -kdfopt pass:test -kdfopt hexsalt:1234567890abcdef \
+    -kdfopt iter:1000 -kdfopt digest:SHA256 PBKDF2
+```
+
 ## Примеры использования
 
 ```bash
@@ -412,38 +492,53 @@ cryptocore --algorithm aes --mode gcm --decrypt \
 ## Проверка полного цикла (encrypt → decrypt)
 
 ```bash
+printf 'CryptoCore demo\n' > plaintext.txt
 for MODE in ecb cbc cfb ofb ctr; do
     cryptocore --algorithm aes --mode $MODE --encrypt \
         --key 000102030405060708090a0b0c0d0e0f \
-        --input original_file.txt --output ciphertext.bin
+        --input plaintext.txt --output ciphertext.bin
     cryptocore --algorithm aes --mode $MODE --decrypt \
         --key 000102030405060708090a0b0c0d0e0f \
         --input ciphertext.bin --output decrypted_file.txt
-    diff original_file.txt decrypted_file.txt && echo "$MODE: OK, файлы идентичны"
+    diff plaintext.txt decrypted_file.txt && echo "$MODE: OK, файлы идентичны"
 done
 ```
 
 ## Тесты
 
 ```bash
+python3 tests/run_tests.py
+# или:
 python3 -m unittest discover -s tests
 ```
 
-- `tests/test_ecb.py` — режим ECB и PKCS#7;
-- `tests/test_modes.py` — CBC/CFB/OFB/CTR: официальные тестовые векторы NIST SP 800-38A, полный цикл на данных разной длины (0, 1, 15, 16, 17, … байт), сверка с эталонной реализацией, переполнение счётчика CTR;
-- `tests/test_cli.py` — CLI: полный цикл через файлы, формат `<IV><шифртекст>`, запрет `--iv` при шифровании, слишком короткий файл, генерация ключа без `--key` и последующее расшифрование, обязательный `--key` при расшифровании, предупреждение о слабом ключе, а также совместимость с OpenSSL в обе стороны (пропускается, если `openssl` не установлен);
-- `tests/test_csprng.py` — CSPRNG: уникальность 1000 ключей по 16 байт, средний вес Хэмминга (~50% единичных битов), равномерность байтов (хи-квадрат), обработка ошибок ОС и некорректных аргументов, отсутствие модуля `random`, распознавание слабых ключей;
-- `tests/test_hash.py` — хеш-функции: векторы NIST (FIPS 180-4, FIPS 202) и официальные векторы BLAKE3, сверка с эталоном на всех длинах вокруг границ блоков, padding SHA-256, обработка по частям, постоянная память, лавинный эффект;
-- `tests/test_dgst_cli.py` — команда `dgst`: формат вывода, побайтовое совпадение с `sha256sum`/`shasum`, совместимость с системными утилитами, пустой файл, `stdin`, `--output`, запрет аргументов шифрования (кроме `--key` с `--hmac`), ошибки ввода-вывода. Тест на файле больше 1 ГБ включается переменной `CRYPTOCORE_LARGE_TEST=1` (≈ 40 минут);
-- `tests/test_mac.py` — HMAC: векторы RFC 4231 (случаи 1–4), ключи разной длины, пустое сообщение, потоковая обработка, CLI `--hmac`/`--cmac`, `--verify` и обнаружение подмены файла/ключа; AES-CMAC: векторы NIST SP 800-38B;
-- `tests/test_gcm.py` — GCM: векторы NIST SP 800-38D (случаи 1–4, разные длины AAD и сообщения), сверка с эталонной реализацией, полный цикл, подмена AAD/шифртекста/тега, уникальность 1000 nonce, AAD в кусках, CLI и отсутствие выходного файла при отказе;
-- `tests/test_aead.py` — Encrypt-then-MAC: полный цикл, независимые ключи, подмена AAD/шифртекста/тега, проверка тега до расшифрования.
+Полный набор — **153 теста**, покрытие — **94%** (2 тяжёлых теста файлов > 1 ГБ
+пропускаются по умолчанию).
 
-Сравнение скорости с системными утилитами: `python3 -m tests.bench_hash`. Подробности — в [TESTING.md](TESTING.md).
+- `tests/unit/test_ecb.py` — режим ECB и PKCS#7;
+- `tests/unit/test_modes.py` — CBC/CFB/OFB/CTR: NIST SP 800-38A, полный цикл, сверка с эталоном, CTR overflow;
+- `tests/integration/test_cli.py` — CLI: полный цикл, IV/nonce, GCM/AAD, OpenSSL;
+- `tests/unit/test_csprng.py` — CSPRNG: 1000 ключей, вес Хэмминга, хи-квадрат, ошибки ОС;
+- `tests/unit/test_hash.py` — SHA-256/SHA3-256/BLAKE3: NIST-векторы, сверка с эталоном, постоянная память, лавинный эффект;
+- `tests/integration/test_dgst_cli.py` — `dgst`: формат вывода, системные утилиты, stdin, `--output`, ошибки;
+- `tests/unit/test_mac.py` — HMAC RFC 4231, AES-CMAC NIST SP 800-38B, ключи разной длины;
+- `tests/integration/test_mac_cli.py` — CLI `--hmac`/`--cmac`, `--verify`, подмена файла/ключа;
+- `tests/unit/test_gcm.py` — GCM NIST SP 800-38D, подмена AAD/шифртекста/тега, nonce;
+- `tests/integration/test_gcm_cli.py` — CLI GCM и AAD, отсутствие файла при отказе;
+- `tests/unit/test_aead.py` — Encrypt-then-MAC;
+- `tests/unit/test_kdf.py` — PBKDF2 и иерархия ключей;
+- `tests/integration/test_derive_cli.py` — CLI `derive`, `--output`;
+- `tests/integration/test_kdf_openssl.py` — сверка PBKDF2 с OpenSSL;
+- `tests/vectors/test_kat.py` — KAT AES-128 ECB (NIST SP 800-38A).
+
+Тест хеша файла > 1 ГБ: `CRYPTOCORE_LARGE_TEST=1 python3 -m unittest tests.integration.test_dgst_cli.TestLargeFile` (≈ 40 минут).
+Тест AES на файле > 1 ГБ: `CRYPTOCORE_LARGE_TEST=1 python3 -m unittest tests.integration.test_large_aes` (медленно, требует > 2 ГБ памяти).
+
+Сравнение скорости: `python3 -m tests.bench_hash`, `python3 -m tests.bench_kdf`, `python3 -m tests.bench_aes`. Подробности — в [TESTING.md](docs/TESTING.md).
 
 ## Статистические тесты NIST STS
 
-CSPRNG проверен официальным набором [NIST Statistical Test Suite 2.1.2](https://csrc.nist.gov/projects/random-bit-generation/documentation-and-software): все 15 тестов на 100 последовательностях по 1 000 000 бит. Результат — **все 15 тестов пройдены, 186 из 188 подтестов**. Два отказа — единичные шаблоны NonOverlappingTemplate (95/100 при пороге 96/100); это статистически ожидаемо, контрольный прогон на других данных дал 188/188. Подробности и таблица результатов — в [TESTING.md](TESTING.md), полный отчёт — в [docs/nist_sts/finalAnalysisReport.txt](docs/nist_sts/finalAnalysisReport.txt).
+CSPRNG проверен официальным набором [NIST Statistical Test Suite 2.1.2](https://csrc.nist.gov/projects/random-bit-generation/documentation-and-software): все 15 тестов на 100 последовательностях по 1 000 000 бит. Результат — **все 15 тестов пройдены, 186 из 188 подтестов**. Два отказа — единичные шаблоны NonOverlappingTemplate (95/100 при пороге 96/100); это статистически ожидаемо, контрольный прогон на других данных дал 188/188. Подробности и таблица результатов — в [TESTING.md](docs/TESTING.md), полный отчёт — в [docs/nist_sts/finalAnalysisReport.txt](docs/nist_sts/finalAnalysisReport.txt).
 
 Повторить прогон одной командой (нужны `curl`, `unzip`, C-компилятор и `make`; занимает ~3–5 минут):
 
@@ -505,7 +600,7 @@ diff plain.txt decrypted.txt && echo OK
 
 `openssl enc -aes-128-cfb` использует CFB с сегментом 128 бит, а `-aes-128-ctr` — 128-битный big-endian счётчик, поэтому результаты совпадают с CryptoCore байт в байт.
 
-GCM через `openssl enc` проверить нельзя: утилита `enc` не поддерживает AEAD-шифры (`AEAD ciphers not supported`). Поэтому GCM сверяется с эталонной реализацией AES-GCM из `pycryptodome` и проходит официальные векторы NIST SP 800-38D — см. `tests/test_gcm.py`.
+GCM через `openssl enc` проверить нельзя: утилита `enc` не поддерживает AEAD-шифры (`AEAD ciphers not supported`). Поэтому GCM сверяется с эталонной реализацией AES-GCM из `pycryptodome` и проходит официальные векторы NIST SP 800-38D — см. `tests/unit/test_gcm.py`.
 
 ## Структура проекта
 
@@ -515,6 +610,10 @@ CryptoCore/
 │   ├── cli_parser.py     # разбор и валидация аргументов, ключ/IV, выбор режима, команда dgst (хеш, HMAC, CMAC)
 │   ├── csprng.py         # CSPRNG: generate_random_bytes (os.urandom)
 │   ├── file_io.py        # чтение/запись файлов (в т. ч. по частям), обработка ошибок ввода-вывода
+│   ├── kdf/
+│   │   ├── __init__.py   # pbkdf2_hmac_sha256, derive_key
+│   │   ├── pbkdf2.py     # PBKDF2-HMAC-SHA256 (RFC 2898)
+│   │   └── hkdf.py       # иерархия ключей через HMAC-SHA256
 │   ├── aead/
 │   │   ├── __init__.py   # AuthenticationError, Encrypt-then-MAC
 │   │   ├── errors.py     # ошибка проверки подлинности
@@ -537,21 +636,27 @@ CryptoCore/
 │       ├── ctr.py        # CTR (потоковый)
 │       └── gcm.py        # AES-128-GCM: GHASH, GF(2^128), тег
 ├── tests/
-│   ├── test_ecb.py
-│   ├── test_modes.py
-│   ├── test_cli.py
-│   ├── test_csprng.py
-│   ├── test_hash.py
-│   ├── test_dgst_cli.py
-│   ├── test_mac.py
-│   ├── test_gcm.py
-│   ├── test_aead.py
-│   ├── bench_hash.py           # TEST-6: скорость против системных утилит
+│   ├── unit/             # модульные тесты
+│   ├── integration/      # CLI, OpenSSL, большие файлы
+│   ├── vectors/          # KAT-векторы (AES ECB NIST)
+│   ├── run_tests.py      # единый запуск всех тестов
+│   ├── bench_hash.py
+│   ├── bench_kdf.py
+│   ├── bench_aes.py
 │   ├── openssl_compat.sh
-│   ├── generate_nist_data.py   # данные для NIST STS
-│   └── run_nist_sts.sh         # полный прогон NIST STS
+│   ├── generate_nist_data.py
+│   └── run_nist_sts.sh
+├── docs/
+│   ├── API.md
+│   ├── USERGUIDE.md
+│   ├── DEVELOPMENT.md
+│   ├── DEMO.md
+│   │   ├── examples/
+│   └── nist_sts/
 ├── requirements.txt
 ├── setup.py
 ├── README.md
-└── TESTING.md
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+└── SECURITY.md
 ```

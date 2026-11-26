@@ -4,6 +4,8 @@
 - [Спринт 4 — хеш-функции](#спринт-4--хеш-функции)
 - [Спринт 5 — HMAC и AES-CMAC](#спринт-5--hmac-и-aes-cmac)
 - [Спринт 6 — AEAD: GCM и Encrypt-then-MAC](#спринт-6--aead-gcm-и-encrypt-then-mac)
+- [Спринт 7 — PBKDF2 и иерархия ключей](#спринт-7--pbkdf2-и-иерархия-ключей)
+- [Спринт 8 — финальный набор тестов](#спринт-8--финальный-набор-тестов)
 
 # Спринт 3 — CSPRNG
 
@@ -15,13 +17,13 @@ python3 -m unittest discover -s tests
 
 | Требование | Тест | Что проверяется |
 | --- | --- | --- |
-| TEST-1 | `tests/test_cli.py::TestKeyGeneration` | шифрование без `--key` во всех 5 режимах → ключ выведен ровно один раз, 16 байт, не записан в файл → расшифрование этим ключом восстанавливает исходный файл |
-| TEST-2 | `tests/test_csprng.py::test_key_uniqueness` | 1000 вызовов `generate_random_bytes(16)` → 1000 уникальных ключей |
-| TEST-4 | `tests/test_csprng.py::test_hamming_weight` | доля единичных битов в 128 000 битах лежит в 0.49–0.51 (≈ 7σ от 0.5) |
-| — | `tests/test_csprng.py::test_byte_distribution` | хи-квадрат по 256 значениям байта на 256 000 байтах |
-| RNG-4 | `tests/test_csprng.py::test_does_not_use_random_module` | модуль `random` не импортируется |
-| RNG-6 | `tests/test_csprng.py::test_os_failure_is_reported` | сбой `os.urandom` (`OSError`, `NotImplementedError`) → понятная `CSPRNGError` |
-| TEST-5 | `tests/test_cli.py::TestOpenSSLCompatibility`, `tests/openssl_compat.sh` | совместимость с OpenSSL из Спринта 2 (с явным `--key`) |
+| TEST-1 | `tests/integration/test_cli.py::TestKeyGeneration` | шифрование без `--key` во всех 5 режимах → ключ выведен ровно один раз, 16 байт, не записан в файл → расшифрование этим ключом восстанавливает исходный файл |
+| TEST-2 | `tests/unit/test_csprng.py::test_key_uniqueness` | 1000 вызовов `generate_random_bytes(16)` → 1000 уникальных ключей |
+| TEST-4 | `tests/unit/test_csprng.py::test_hamming_weight` | доля единичных битов в 128 000 битах лежит в 0.49–0.51 (≈ 7σ от 0.5) |
+| — | `tests/unit/test_csprng.py::test_byte_distribution` | хи-квадрат по 256 значениям байта на 256 000 байтах |
+| RNG-4 | `tests/unit/test_csprng.py::test_does_not_use_random_module` | модуль `random` не импортируется |
+| RNG-6 | `tests/unit/test_csprng.py::test_os_failure_is_reported` | сбой `os.urandom` (`OSError`, `NotImplementedError`) → понятная `CSPRNGError` |
+| TEST-5 | `tests/integration/test_cli.py::TestOpenSSLCompatibility`, `tests/openssl_compat.sh` | совместимость с OpenSSL из Спринта 2 (с явным `--key`) |
 
 ## 2. NIST Statistical Test Suite (TEST-3)
 
@@ -39,7 +41,7 @@ bash tests/run_nist_sts.sh
 2. Сгенерировать **12 500 000 байт = 100 последовательностей × 1 000 000 бит** через `generate_random_bytes` (`tests/generate_nist_data.py`, порциями по 4096 байт).
 3. Запустить `./assess 1000000` и ответить на интерактивные вопросы:
    `0` (входной файл) → путь к файлу → `1` (все 15 тестов) → `0` (параметры по умолчанию) → `100` (число последовательностей) → `1` (двоичный формат).
-4. Скопировать `experiments/AlgorithmTesting/finalAnalysisReport.txt` в [`docs/nist_sts/finalAnalysisReport.txt`](docs/nist_sts/finalAnalysisReport.txt).
+4. Скопировать `experiments/AlgorithmTesting/finalAnalysisReport.txt` в [`nist_sts/finalAnalysisReport.txt`](nist_sts/finalAnalysisReport.txt).
 
 Примечание: `assess` читает путь к файлу через `scanf("%s")` и обрывает его на пробеле, поэтому скрипт кладёт данные внутрь папки STS и передаёт относительный путь.
 
@@ -54,7 +56,7 @@ bash tests/run_nist_sts.sh
 
 ### Результаты
 
-Прогон 29.09.2026, macOS (arm64), Python 3.14, NIST STS 2.1.2. Полный отчёт — [`docs/nist_sts/finalAnalysisReport.txt`](docs/nist_sts/finalAnalysisReport.txt).
+Прогон 29.09.2026, macOS (arm64), Python 3.14, NIST STS 2.1.2. Полный отчёт — [`nist_sts/finalAnalysisReport.txt`](nist_sts/finalAnalysisReport.txt).
 
 | № | Тест | Подтестов | Прошло | Мин. P-VALUE (равномерность) | Мин. доля |
 | --- | --- | --- | --- | --- | --- |
@@ -89,7 +91,7 @@ bash tests/run_nist_sts.sh
 ## 1. Автоматические тесты
 
 ```bash
-python3 -m unittest tests.test_hash tests.test_dgst_cli
+python3 -m unittest tests.unit.test_hash tests.integration.test_dgst_cli
 ```
 
 | Требование | Тест | Что проверяется |
@@ -113,7 +115,7 @@ python3 -m unittest tests.test_hash tests.test_dgst_cli
 ## 2. Тест больших файлов (TEST-4)
 
 ```bash
-CRYPTOCORE_LARGE_TEST=1 python3 -m unittest -v tests.test_dgst_cli.TestLargeFile
+CRYPTOCORE_LARGE_TEST=1 python3 -m unittest -v tests.integration.test_dgst_cli.TestLargeFile
 ```
 
 Тест создаёт файл из 1025 МБ случайных данных (1 ГБ + 1 МБ), считает SHA-256 через `cryptocore dgst` и сравнивает с `sha256sum`/`shasum -a 256`.
@@ -157,19 +159,19 @@ python3 -m tests.bench_hash 1048576         # свои размеры в бай�
 ## 1. Автоматические тесты
 
 ```bash
-python3 -m unittest -v tests.test_mac
+python3 -m unittest -v tests.unit.test_mac tests.integration.test_mac_cli
 ```
 
 | Требование | Тест | Что проверяется |
 | --- | --- | --- |
-| TEST-1 | `test_mac.py::TestHMACVectors::test_rfc_4231_cases_1_4` | HMAC-SHA256 на векторах RFC 4231, случаи 1–4 |
-| TEST-2 | `test_mac.py::TestMACCLI::test_verify_success` | `--verify` принимает MAC, сгенерированный самим инструментом |
-| TEST-3 | `test_mac.py::TestMACCLI::test_verify_detects_file_tamper` | изменение одного байта файла → код 1, `[ERROR] HMAC verification failed` |
-| TEST-4 | `test_mac.py::TestMACCLI::test_verify_detects_wrong_key` | проверка с другим ключом → отказ |
-| TEST-5 | `test_mac.py::TestHMACVectors::test_key_sizes` | ключи 1, 16, 63, 64, 65 и 100 байт; сверка со стандартным `hmac` |
-| TEST-6 | `test_mac.py::TestHMACVectors::test_empty_message`, `TestMACCLI::test_empty_file` | HMAC пустого сообщения и пустого файла |
-| TEST-7 | `test_mac.py::TestHMACVectors::test_constant_memory` | 1 МБ подаётся кусками по 4 КБ; пиковая память < 2 МБ, результат совпадает с `hmac` |
-| TEST-8 (бонус) | `test_mac.py::TestCMACVectors::test_nist_vectors` | AES-CMAC на векторах NIST SP 800-38B, примеры 1–4 |
+| TEST-1 | `tests/unit/test_mac.py::TestHMACVectors::test_rfc_4231_cases_1_4` | HMAC-SHA256 на векторах RFC 4231, случаи 1–4 |
+| TEST-2 | `tests/integration/test_mac_cli.py::TestMACCLI::test_verify_success` | `--verify` принимает MAC, сгенерированный самим инструментом |
+| TEST-3 | `tests/integration/test_mac_cli.py::TestMACCLI::test_verify_detects_file_tamper` | изменение одного байта файла → код 1, `[ERROR] HMAC verification failed` |
+| TEST-4 | `tests/integration/test_mac_cli.py::TestMACCLI::test_verify_detects_wrong_key` | проверка с другим ключом → отказ |
+| TEST-5 | `tests/unit/test_mac.py::TestHMACVectors::test_key_sizes` | ключи 1, 16, 63, 64, 65 и 100 байт; сверка со стандартным `hmac` |
+| TEST-6 | `tests/unit/test_mac.py::TestHMACVectors::test_empty_message`, `TestMACCLI::test_empty_file` | HMAC пустого сообщения и пустого файла |
+| TEST-7 | `tests/unit/test_mac.py::TestHMACVectors::test_constant_memory` | 1 МБ подаётся кусками по 4 КБ; пиковая память < 2 МБ, результат совпадает с `hmac` |
+| TEST-8 (бонус) | `tests/unit/test_mac.py::TestCMACVectors::test_nist_vectors` | AES-CMAC на векторах NIST SP 800-38B, примеры 1–4 |
 | MAC-2, MAC-4 | `test_key_sizes` | ключи короче, равные и длиннее блока 64 байта |
 | MAC-5, IO-1 | `test_streaming_equals_one_shot`, `test_constant_memory` | потоковый `update()` даёт тот же MAC; память не растёт |
 | CLI-3, CLI-4, IO-2 | `TestMACCLI` | формат `MAC  FILE`, `--verify` с «голым» значением и лишними пробелами |
@@ -177,7 +179,7 @@ python3 -m unittest -v tests.test_mac
 
 ## 2. Результаты
 
-- Все 15 тестов `tests/test_mac.py` проходят.
+- Все 15 тестов MAC (`tests/unit/test_mac.py` + `tests/integration/test_mac_cli.py`) проходят.
 - HMAC реализован по RFC 2104 поверх собственного SHA-256; AES-CMAC — по NIST SP 800-38B поверх AES-128 из `src/modes/common.py`.
 - При проверке MAC используется сравнение за постоянное время (`constant_time_equal`), без раннего выхода на первом несовпавшем байте.
 
@@ -186,12 +188,12 @@ python3 -m unittest -v tests.test_mac
 ## 1. Автоматические тесты
 
 ```bash
-python3 -m unittest -v tests.test_gcm tests.test_aead
+python3 -m unittest -v tests.unit.test_gcm tests.unit.test_aead tests.integration.test_gcm_cli
 ```
 
 | Требование | Тест | Что проверяется |
 | --- | --- | --- |
-| TEST-1 | `test_gcm.py::TestGCMNIST::test_nist_vectors` | векторы NIST SP 800-38D, случаи 1–4: пустое сообщение, один блок, 64 байта, AAD 20 байт, неполный последний блок |
+| TEST-1 | `tests/unit/test_gcm.py::TestGCMNIST::test_nist_vectors` | векторы NIST SP 800-38D, случаи 1–4: пустое сообщение, один блок, 64 байта, AAD 20 байт, неполный последний блок |
 | TEST-2 | `TestGCMSecurity::test_round_trip`, `TestGCMCLI::test_round_trip_with_aad`, `test_round_trip_empty_aad` | AES-GCM шифрование → расшифрование с тем же AAD |
 | TEST-3 | `TestGCMSecurity::test_wrong_aad`, `TestGCMCLI::test_wrong_aad_no_output` | неверный AAD → `AuthenticationError`, код 1, выходной файл не создан |
 | TEST-4 | `TestGCMSecurity::test_ciphertext_tamper`, `test_tag_tamper`, `TestGCMCLI::test_ciphertext_tamper_no_output`, `test_tag_tamper_no_output` | изменение бита в шифртексте или теге → отказ без открытого текста |
@@ -210,7 +212,134 @@ python3 -m unittest -v tests.test_gcm tests.test_aead
 
 ## 2. Результаты
 
-- Все 24 теста `tests/test_gcm.py` и 10 тестов `tests/test_aead.py` проходят.
+- Все 24 теста GCM (`tests/unit/test_gcm.py` + `tests/integration/test_gcm_cli.py`) и 10 тестов `tests/unit/test_aead.py` проходят.
 - GCM совпадает с векторами NIST SP 800-38D (теги `58e2fcce…`, `ab6e47d4…`, `4d5c2af3…`, `5bc94fbc…`) и с эталонной реализацией `pycryptodome`.
 - При неверном AAD, изменённом шифртексте или теге CLI завершается с кодом 1, печатает `[ERROR] Аутентификация не пройдена: …` и не создаёт выходной файл.
 - `openssl enc` не поддерживает AEAD-шифры, поэтому TEST-8 проверяется через `pycryptodome`, а не через OpenSSL CLI.
+
+# Спринт 7 — PBKDF2 и иерархия ключей
+
+## 1. Автоматические тесты
+
+```bash
+python3 -m unittest -v tests.unit.test_kdf tests.integration.test_derive_cli tests.integration.test_kdf_openssl
+```
+
+| Требование | Тест | Что проверяется |
+| --- | --- | --- |
+| TEST-1 | `tests/unit/test_kdf.py::TestPBKDF2Vectors::test_known_vectors` | вектор RFC 7914 для PBKDF2-HMAC-SHA256 (`passwd`/`salt`, 1 итерация, 64 байта) и SHA256-векторы `password`/`salt` для 1, 2 и 4096 итераций |
+| TEST-1 | `tests/unit/test_kdf.py::TestPBKDF2Vectors::test_matches_hashlib` | сверка с `hashlib.pbkdf2_hmac("sha256", …)` на длинах 1, 16, 20, 31, 32, 33, 64, 100 |
+| TEST-2 | `tests/unit/test_kdf.py::TestPBKDF2Vectors::test_deterministic` | одинаковые параметры → одинаковый ключ |
+| TEST-3 | `tests/unit/test_kdf.py::TestPBKDF2Vectors::test_lengths_1_to_100` | длины ключа 1–100 байт |
+| TEST-4 | `tests/integration/test_kdf_openssl.py::TestOpenSSLCompatibility::test_matches_openssl` | совпадение с `openssl kdf … PBKDF2` (`digest:SHA256`, `hexsalt`) |
+| TEST-5 | `tests/unit/test_kdf.py::TestKeyHierarchy::test_deterministic` | `derive_key` детерминирована |
+| TEST-6 | `tests/unit/test_kdf.py::TestKeyHierarchy::test_context_separation` | контексты `encryption`, `authentication`, `signing`, `backup` дают разные ключи |
+| TEST-7 | `tests/integration/test_derive_cli.py::TestDeriveCLI::test_generated_salt`, `test_generated_salts_are_unique` | случайный salt 16 байт; 1000 генераций без дубликатов |
+| KDF-3 | `test_arbitrary_password_and_salt` | пустые, длинные и бинарные пароли/salt |
+| KDF-4 | `test_lengths_1_to_100`, `test_matches_hashlib` | результат строго запрошенной длины |
+| KDF-5 | `TestKeyHierarchy::test_lengths` | иерархия ключей на длины 1–100 |
+| CLI-2, CLI-3 | `TestDeriveCLI::test_output_format`, `test_generated_salt` | формат `KEY_HEX  SALT_HEX`, параметры по умолчанию |
+| CLI-4, IO-3 | `TestDeriveCLI::test_output_file_contains_raw_key` | `--output` пишет сырые байты, salt в файл не попадает |
+| IO-2 | `test_output_format`, `test_invalid_arguments` | salt читается как hex; неверный hex отклоняется |
+
+## 2. О векторах RFC 6070
+
+В RFC 6070 опубликованы векторы PBKDF2 с **HMAC-SHA1**; приведённые в ТЗ значения `0c60c80f…` относятся к SHA1. Требование KDF-1 предписывает **PBKDF2-HMAC-SHA256**, поэтому реализация и тесты используют SHA256-векторы RFC 7914 и сверку с `hashlib`/OpenSSL. Это расхождение самого ТЗ, а не реализации.
+
+Для OpenSSL важно явно указать digest и hex-salt:
+
+```bash
+openssl kdf -keylen 32 \
+    -kdfopt pass:test -kdfopt hexsalt:1234567890abcdef \
+    -kdfopt iter:1000 -kdfopt digest:SHA256 PBKDF2
+```
+
+Без `digest:SHA256` OpenSSL использует SHA1, а `salt:` трактует значение как ASCII, поэтому команда из ТЗ без этих опций даёт другой результат.
+
+## 3. Результаты
+
+- Все 18 тестов KDF (`tests/unit/test_kdf.py` + `tests/integration/test_derive_cli.py` + `tests/integration/test_kdf_openssl.py`) проходят.
+- PBKDF2 совпадает с `hashlib` и OpenSSL; иерархия ключей детерминирована и разделяет контексты.
+- Скорость PBKDF2 (Apple M1, Python 3.14, чистая Python-реализация HMAC/SHA256):
+
+| Итераций | Время, с | Итераций/с |
+| ---: | ---: | ---: |
+| 10 000 | 3.309 | 3 022 |
+| 100 000 | 33.119 | 3 019 |
+| 1 000 000 | 333.576 | 2 998 |
+
+Запуск: `python3 -m tests.bench_kdf` (по умолчанию 10k, 100k, 1M; 1M занимает несколько минут). Это ожидаемо для учебной реализации на чистом Python; для продакшена используют C-реализации (OpenSSL, `hashlib`).
+
+# Спринт 8 — финальный набор тестов
+
+## 1. Организация
+
+```text
+tests/
+├── unit/           # модульные тесты отдельных функций
+├── integration/    # CLI, OpenSSL, большие файлы
+├── vectors/        # KAT-векторы
+└── run_tests.py    # единый запускатель
+```
+
+```bash
+python3 tests/run_tests.py
+# или:
+python3 -m unittest discover -s tests
+```
+
+## 2. Результаты
+
+- **153 теста**, все прошли; 2 пропущены по умолчанию — тесты файлов > 1 ГБ
+  (хеширование и AES).
+- **Покрытие 94%** (измерено `coverage.py` с параллельным сбором из subprocess:
+  `unit`, `integration`, `vectors`).
+- Добавлен KAT AES-128 ECB из NIST SP 800-38A:
+  `tests/vectors/test_kat.py`.
+- Интеграционные тесты CLI: все режимы, хеши, HMAC/CMAC, GCM/AAD, KDF.
+- Негативные тесты: неверные ключи/IV/nonce/AAD, подмена шифртекста/тега,
+  отсутствующие файлы, права доступа.
+- Совместимость: OpenSSL CBC/CFB/OFB/CTR — 8/8; ECB и PBKDF2 — совпадают;
+  GCM — NIST SP 800-38D + `pycryptodome` (у `openssl enc` нет AEAD).
+- NIST STS: 15/15 тестов, 186/188 подтестов.
+
+## 3. AES benchmark
+
+```bash
+python3 -m tests.bench_aes 1048576
+```
+
+Прогон на Apple M1, Python 3.14, размер 1 МБ:
+
+| Режим | Шифрование, МБ/с | Расшифрование, МБ/с |
+| --- | ---: | ---: |
+| ecb | 8.75 | 8.89 |
+| cbc | 4.64 | 4.67 |
+| cfb | 4.61 | 4.59 |
+| ofb | 4.52 | 4.56 |
+| ctr | 4.37 | 4.35 |
+| gcm | 0.46 | 0.46 |
+
+GCM медленнее из-за GHASH на чистом Python. Для AES-режимов используется
+C-примитив `pycryptodome`, но цикл по блокам и XOR выполняются в Python.
+
+## 4. Большие файлы
+
+```bash
+CRYPTOCORE_LARGE_TEST=1 python3 -m unittest tests.integration.test_dgst_cli.TestLargeFile
+CRYPTOCORE_LARGE_TEST=1 python3 -m unittest tests.integration.test_large_aes
+```
+
+Тест AES создаёт файл 1 ГБ + 1 МБ, шифрует и расшифровывает CBC, сравнивает
+SHA-256. Требует много памяти и времени, поэтому отключён по умолчанию.
+
+## 5. Документация и QA
+
+Добавлены:
+
+- `API.md` — все публичные модули/функции/классы;
+- `USERGUIDE.md` — установка, сценарии, troubleshooting, безопасность;
+- `DEVELOPMENT.md` — архитектура, тесты, разработка, релиз;
+- `examples/` — рабочие примеры;
+- `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`;
+- `pycryptodome==3.23.0` зафиксирован в `requirements.txt` и `setup.py`.
