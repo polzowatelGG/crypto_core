@@ -7,7 +7,7 @@ from src.modes.ofb import encrypt_ofb, decrypt_ofb
 from src.modes.ctr import encrypt_ctr, decrypt_ctr
 from src.modes.common import pkcs7_pad
 
-# Тестовые векторы из NIST SP 800-38A (Appendix F), AES-128
+# тестовые векторы из NIST SP 800-38A (Appendix F), AES-128
 NIST_KEY = bytes.fromhex("2b7e151628aed2a6abf7158809cf4f3c")
 NIST_IV = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
 NIST_CTR_IV = bytes.fromhex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff")

@@ -58,7 +58,7 @@ def blake3_input(n):
     return bytes(i % 251 for i in range(n))
 
 
-class TestKnownAnswers(unittest.TestCase):  # TEST-1, TEST-2
+class TestKnownAnswers(unittest.TestCase):  # test-1, TEST-2
     def test_nist_vectors(self):
         for cls, vectors in NIST_VECTORS.items():
             for data, expected in vectors:
@@ -71,7 +71,7 @@ class TestKnownAnswers(unittest.TestCase):  # TEST-1, TEST-2
                 self.assertEqual(BLAKE3().hash(blake3_input(n)), expected)
 
 
-class TestStreaming(unittest.TestCase):  # HASH-4, HASH-5
+class TestStreaming(unittest.TestCase):  # hash-4, HASH-5
     def test_chunked_update_matches_one_shot(self):
         data = blake3_input(5000)  # несколько блоков SHA, rate-блоков SHA3 и чанков BLAKE3
         for cls in ALL:
@@ -91,7 +91,7 @@ class TestStreaming(unittest.TestCase):  # HASH-4, HASH-5
                 self.assertEqual(h.hexdigest(), cls().hash(b"hello world"))
                 self.assertEqual(h.hexdigest(), h.hexdigest())
 
-    def test_lowercase_hex(self):  # HASH-6
+    def test_lowercase_hex(self):  # hash-6
         for cls in ALL:
             with self.subTest(algorithm=cls.name):
                 digest = cls().hash(b"abc")
@@ -99,7 +99,7 @@ class TestStreaming(unittest.TestCase):  # HASH-4, HASH-5
                 self.assertEqual(digest, digest.lower())
 
 
-class TestAvalanche(unittest.TestCase):  # TEST-5
+class TestAvalanche(unittest.TestCase):  # test-5
     def test_one_bit_flip(self):
         original = b"Hello, world!"
         modified = bytes([original[0] ^ 0x01]) + original[1:]
@@ -134,9 +134,9 @@ class TestAvalanche(unittest.TestCase):  # TEST-5
                 self.assertGreater(min(diffs), 80)  # ни одного «слабого» бита
 
 
-class TestAgainstReference(unittest.TestCase):  # TEST-1: все длины вокруг границ блоков
-    # SHA-256: блок 64 байта, padding перестаёт помещаться в блок с 56 байт хвоста;
-    # SHA3-256: rate 136 байт; BLAKE3: блок 64 байта, чанк 1024 байта
+class TestAgainstReference(unittest.TestCase):  # test-1: все длины вокруг границ блоков
+    # sha-256: блок 64 байта, padding перестаёт помещаться в блок с 56 байт хвоста;
+    # sha3-256: rate 136 байт; BLAKE3: блок 64 байта, чанк 1024 байта
     LENGTHS = sorted({*range(0, 300), *range(1000, 1100), 2047, 2048, 2049, 3071, 3072, 3073})
 
     def check(self, cls, reference):
@@ -159,7 +159,7 @@ class TestAgainstReference(unittest.TestCase):  # TEST-1: все длины во
         self.check(BLAKE3, lambda d: blake3.blake3(d).hexdigest())
 
 
-class TestSHA256Padding(unittest.TestCase):  # HASH-1
+class TestSHA256Padding(unittest.TestCase):  # hash-1
     def test_padding_structure(self):
         for n in range(0, 200):
             with self.subTest(length=n):
@@ -183,7 +183,7 @@ class TestSHA256Padding(unittest.TestCase):  # HASH-1
             h.update(b"a")
 
 
-class TestConstantMemory(unittest.TestCase):  # HASH-5, IO-2
+class TestConstantMemory(unittest.TestCase):  # hash-5, IO-2
     def peak_memory(self, cls, size):
         fd, path = tempfile.mkstemp()
         with os.fdopen(fd, "wb") as f:

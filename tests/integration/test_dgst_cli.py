@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA = bytes(range(256)) * 50 + b"tail"  # 12804 байт: несколько 8 КБ-кусков чтения
 ABC_SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -19,7 +19,7 @@ def run_dgst(*args, stdin=None):
 
 
 def system_hash(algorithm, path):
-    """Хеш системной утилитой (TEST-3) или None, если подходящей утилиты нет."""
+    # хеш системной утилитой (TEST-3) или None, если подходящей утилиты нет.
     commands = {
         "sha256": [["sha256sum", path], ["shasum", "-a", "256", path]],
         "sha3-256": [["sha3sum", "-a", "256", path], ["openssl", "dgst", "-sha3-256", "-r", path]],
@@ -54,14 +54,14 @@ class DgstTestBase(unittest.TestCase):
 
 
 class TestDgstOutput(DgstTestBase):
-    def test_sum_format(self):  # CLI-4
+    def test_sum_format(self):  # cli-4
         r = run_dgst("--algorithm", "sha256", "--input", self.file)
         self.assertEqual(r.returncode, 0, r.stderr)
         digest = system_hash("sha256", self.file)
         self.assertEqual(r.stdout.decode(), f"{digest}  {self.file}\n")
         self.assertEqual(r.stderr, b"")
 
-    def test_matches_system_tools(self):  # TEST-3
+    def test_matches_system_tools(self):  # test-3
         for algorithm in ("sha256", "sha3-256", "blake3"):
             with self.subTest(algorithm=algorithm):
                 expected = system_hash(algorithm, self.file)
@@ -73,7 +73,7 @@ class TestDgstOutput(DgstTestBase):
 
     @unittest.skipIf(shutil.which("shasum") is None and shutil.which("sha256sum") is None,
                      "нет sha256sum/shasum")
-    def test_byte_identical_to_sha256sum(self):  # TEST-3: diff без различий
+    def test_byte_identical_to_sha256sum(self):  # test-3: diff без различий
         tool = ["sha256sum"] if shutil.which("sha256sum") else ["shasum", "-a", "256"]
         sys_out = subprocess.run([*tool, "data.bin"], cwd=self.tmp, capture_output=True).stdout
         mine = subprocess.run(
@@ -82,7 +82,7 @@ class TestDgstOutput(DgstTestBase):
         ).stdout
         self.assertEqual(mine, sys_out)
 
-    def test_empty_file(self):  # TEST-2
+    def test_empty_file(self):  # test-2
         empty = self.path("empty")
         open(empty, "wb").close()
         r = run_dgst("--algorithm", "sha256", "--input", empty)
@@ -108,7 +108,7 @@ class TestDgstOutput(DgstTestBase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(r.stdout.decode(), f"{expected}  -\n")
 
-    def test_empty_file_all_algorithms(self):  # TEST-2
+    def test_empty_file_all_algorithms(self):  # test-2
         empty = self.path("empty")
         open(empty, "wb").close()
         for algorithm in ("sha256", "sha3-256", "blake3"):
@@ -119,7 +119,7 @@ class TestDgstOutput(DgstTestBase):
                 r = run_dgst("--algorithm", algorithm, "--input", empty)
                 self.assertEqual(r.stdout.decode(), f"{expected}  {empty}\n")
 
-    def test_help_does_not_mention_encryption_options(self):  # CLI-3
+    def test_help_does_not_mention_encryption_options(self):  # cli-3
         r = run_dgst("--help")
         self.assertEqual(r.returncode, 0)
         help_text = r.stdout.decode()
@@ -137,7 +137,7 @@ class TestDgstOutput(DgstTestBase):
         self.assertEqual(r.stdout.decode(), "\\" + ABC_SHA256 + "  " + name.replace("\\", "\\\\") + "\n")
 
 
-class TestDgstOutputFile(DgstTestBase):  # CLI-5, IO-3
+class TestDgstOutputFile(DgstTestBase):  # cli-5, IO-3
     def test_output_file_same_format_as_stdout(self):
         for algorithm in ("sha256", "sha3-256", "blake3"):
             with self.subTest(algorithm=algorithm):
@@ -149,7 +149,7 @@ class TestDgstOutputFile(DgstTestBase):  # CLI-5, IO-3
                 with open(out, "rb") as f:
                     self.assertEqual(f.read(), r_std.stdout)
 
-    def test_stdout_bytes_do_not_depend_on_terminal_encoding(self):  # IO-3
+    def test_stdout_bytes_do_not_depend_on_terminal_encoding(self):  # io-3
         name = self.path("файл.txt")
         with open(name, "wb") as f:
             f.write(b"abc")
@@ -186,7 +186,7 @@ class TestDgstOutputFile(DgstTestBase):  # CLI-5, IO-3
         self.assertEqual(r.stdout, b"")  # хеш не должен молча уйти в stdout
         self.assertNotEqual(run_dgst("--algorithm", "sha256", "--input", "").returncode, 0)
 
-    def test_output_write_errors(self):  # IO-4
+    def test_output_write_errors(self):  # io-4
         r = run_dgst("--algorithm", "sha256", "--input", self.file, "--output", self.path("no/dir/h.txt"))
         self.assertEqual(r.returncode, 1)
         self.assertIn("не существует", r.stderr.decode())
@@ -202,7 +202,7 @@ class TestDgstOutputFile(DgstTestBase):  # CLI-5, IO-3
 
 
 class TestDgstArguments(DgstTestBase):
-    def test_encryption_arguments_rejected(self):  # CLI-3
+    def test_encryption_arguments_rejected(self):  # cli-3
         cases = [
             ("--key", "00112233445566778899aabbccddeeff"),
             ("--iv", "00112233445566778899aabbccddeeff"),
@@ -235,7 +235,7 @@ class TestDgstArguments(DgstTestBase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("несколько раз", r.stderr.decode())
 
-    def test_file_errors(self):  # IO-4
+    def test_file_errors(self):  # io-4
         r = run_dgst("--algorithm", "sha256", "--input", self.path("nope"))
         self.assertEqual(r.returncode, 1)
         self.assertIn("не найден", r.stderr.decode())
@@ -244,7 +244,7 @@ class TestDgstArguments(DgstTestBase):
         self.assertIn("каталог", r.stderr.decode())
 
 
-class TestChunkedReading(DgstTestBase):  # IO-1, IO-2
+class TestChunkedReading(DgstTestBase):  # io-1, IO-2
     def test_reads_in_bounded_chunks(self):
         from src.file_io import CHUNK_SIZE, iter_input_chunks
         chunks = list(iter_input_chunks(self.file))
@@ -254,7 +254,7 @@ class TestChunkedReading(DgstTestBase):  # IO-1, IO-2
 
 
 @unittest.skipUnless(os.environ.get("CRYPTOCORE_LARGE_TEST"), "задайте CRYPTOCORE_LARGE_TEST=1 (долго)")
-class TestLargeFile(DgstTestBase):  # TEST-4
+class TestLargeFile(DgstTestBase):  # test-4
     def test_larger_than_1gb(self):
         big = self.path("big.bin")
         block = os.urandom(1 << 20)

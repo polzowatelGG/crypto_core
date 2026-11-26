@@ -11,7 +11,7 @@ class TestGenerateRandomBytes(unittest.TestCase):
             with self.subTest(n=n):
                 self.assertEqual(len(generate_random_bytes(n)), n)
 
-    def test_key_uniqueness(self):  # TEST-2
+    def test_key_uniqueness(self):  # test-2
         keys = set()
         for _ in range(1000):
             key = generate_random_bytes(16).hex()
@@ -19,7 +19,7 @@ class TestGenerateRandomBytes(unittest.TestCase):
             keys.add(key)
         self.assertEqual(len(keys), 1000)
 
-    def test_hamming_weight(self):  # TEST-4
+    def test_hamming_weight(self):  # test-4
         # 1000 ключей * 128 бит = 128000 бит; у честного генератора доля единиц ~0.5,
         # стандартное отклонение ~0.0014, так что границы 0.49..0.51 — это ~7 сигм
         keys = [generate_random_bytes(16) for _ in range(1000)]
@@ -46,7 +46,7 @@ class TestGenerateRandomBytes(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(TypeError):
                 generate_random_bytes(bad)
 
-    def test_os_failure_is_reported(self):  # RNG-6
+    def test_os_failure_is_reported(self):  # rng-6
         for exc in (OSError("getrandom failed"), NotImplementedError("no entropy source")):
             with self.subTest(exc=exc), mock.patch("src.csprng.os.urandom", side_effect=exc):
                 with self.assertRaises(CSPRNGError) as ctx:
@@ -58,8 +58,8 @@ class TestGenerateRandomBytes(unittest.TestCase):
             with self.assertRaises(CSPRNGError):
                 generate_random_bytes(16)
 
-    def test_does_not_use_random_module(self):  # RNG-4
-        path = os.path.join(os.path.dirname(__file__), "..", "src", "csprng.py")
+    def test_does_not_use_random_module(self):  # rng-4
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "src", "csprng.py")
         with open(path, encoding="utf-8") as f:
             source = f.read()
         self.assertNotIn("import random", source)

@@ -1,8 +1,7 @@
-"""TEST-6: время `cryptocore dgst` против системных утилит на файлах разного размера.
-
-Запуск: python3 -m tests.bench_hash [размер_в_байтах ...]
-Печатает таблицу в формате Markdown (её можно вставить в TESTING.md).
-"""
+# test-6: время `cryptocore dgst` против системных утилит на файлах разного размера.
+#
+# запуск: python3 -m tests.bench_hash [размер_в_байтах ...]
+# печатает таблицу в формате Markdown (её можно вставить в TESTING.md).
 import os
 import shutil
 import subprocess

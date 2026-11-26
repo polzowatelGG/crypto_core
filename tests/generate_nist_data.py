@@ -1,7 +1,7 @@
-# Генерация бинарного файла для NIST Statistical Test Suite.
-# Запуск из корня проекта:
-#     python3 -m tests.generate_nist_data [путь] [размер_в_байтах]
-# По умолчанию — nist_test_data.bin размером 12 500 000 байт
+# генерация бинарного файла для NIST Statistical Test Suite.
+# запуск из корня проекта:
+# python3 -m tests.generate_nist_data [путь] [размер_в_байтах]
+# по умолчанию — nist_test_data.bin размером 12 500 000 байт
 # (= 100 последовательностей по 1 000 000 бит, стандартная конфигурация STS).
 import sys
 from src.csprng import generate_random_bytes

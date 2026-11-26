@@ -10,7 +10,7 @@ MASTER = bytes.fromhex("00112233445566778899aabbccddeeff"
 
 
 class TestEncryptThenMAC(unittest.TestCase):
-    def test_round_trip(self):  # TEST-2, TEST-9
+    def test_round_trip(self):  # test-2, TEST-9
         for aad in (b"", b"x", b"associated data" * 7):
             for length in (0, 1, 15, 16, 17, 1000):
                 with self.subTest(aad=len(aad), length=length):
@@ -30,18 +30,18 @@ class TestEncryptThenMAC(unittest.TestCase):
         second = encrypt_then_mac(b"data", MASTER)[:NONCE_SIZE]
         self.assertNotEqual(first, second)
 
-    def test_wrong_aad(self):  # TEST-3
+    def test_wrong_aad(self):  # test-3
         blob = encrypt_then_mac(b"secret", MASTER, b"right")
         with self.assertRaises(AuthenticationError):
             decrypt_then_mac(blob, MASTER, b"wrong")
 
-    def test_ciphertext_tamper(self):  # TEST-4
+    def test_ciphertext_tamper(self):  # test-4
         blob = bytearray(encrypt_then_mac(b"secret message", MASTER, b"aad"))
         blob[NONCE_SIZE] ^= 1
         with self.assertRaises(AuthenticationError):
             decrypt_then_mac(bytes(blob), MASTER, b"aad")
 
-    def test_tag_tamper(self):  # TEST-4
+    def test_tag_tamper(self):  # test-4
         blob = bytearray(encrypt_then_mac(b"secret message", MASTER, b"aad"))
         blob[-1] ^= 1
         with self.assertRaises(AuthenticationError):
@@ -52,7 +52,7 @@ class TestEncryptThenMAC(unittest.TestCase):
         with self.assertRaises(AuthenticationError):
             decrypt_then_mac(blob, os.urandom(32))
 
-    def test_tag_checked_before_decryption(self):  # AEAD-6 для составной схемы
+    def test_tag_checked_before_decryption(self):  # aead-6 для составной схемы
         blob = bytearray(encrypt_then_mac(b"secret", MASTER, b"aad"))
         blob[-1] ^= 1
         with patch("src.aead.etm.decrypt_ctr") as decrypt:
