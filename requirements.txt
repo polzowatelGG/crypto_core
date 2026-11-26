@@ -1,1 +1,1 @@
-pycryptodome>=3.20
+pycryptodome==3.23.0
