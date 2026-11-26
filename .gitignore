@@ -18,3 +18,9 @@ decrypted*.txt
 
 # рабочая папка NIST STS (tests/run_nist_sts.sh)
 /nist_sts/
+
+# coverage
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
